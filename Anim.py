@@ -15,34 +15,34 @@ COLORS = {
     "Keyboard": "#8A2BE2",
 }
 
-X_MACHINE, X_QC, X_BIN        = 1.5, 3.5, 5.5
-X_ASSEMBLY, X_FINAL_QC        = 8.0, 10.0
-X_PACKAGING, X_SHIPPED        = 12.0, 14.0
+X_MACHINE, X_QC, X_BIN        = 1.5, 4.0, 6.5
+X_ASSEMBLY, X_FINAL_QC        = 9.5, 12
+X_PACKAGING, X_SHIPPED        = 14, 16.5
 LANE_Y = {  "Cable": 10,
             "Case": 8, 
             "Switches": 6, 
             "Keys": 4, 
             "PCB": 2,
             }
-KEYBOARD_Y  = 5.0
+KEYBOARD_Y  = 6.0
 SPEED  = 0.25   
 TOTAL_FRAMES = 300
 
 #Figure
-fig, ax = plt.subplots(figsize=(12, 5.5), dpi=80)
-ax.set_xlim(0, 15.5)
+fig, ax = plt.subplots(figsize=(14, 6), dpi=80)
+ax.set_xlim(0, 18.5)
 ax.set_ylim(-1, 13)
 ax.set_aspect("equal")
 ax.axis("off")
 fig.patch.set_facecolor("#f7f7fc")
 
-ax.text(7.75, 13, "Keyboard Production Line",
+ax.text(9.5, 13, "Keyboard Production Line",
         ha="center", fontsize=18, weight="bold", color="#222")
 
 def draw_station(x, y, w, h, label, color):
     box = FancyBboxPatch(
         (x - w / 2, y - h / 2), w, h,
-        boxstyle="round, pad=0.05",
+        boxstyle="round, pad=0.12",
         facecolor=color, edgecolor="#333", linewidth=1.2, zorder=2
     )
     ax.add_patch(box)
@@ -51,19 +51,19 @@ def draw_station(x, y, w, h, label, color):
     
 for ct in PART_TYPES:
     y = LANE_Y[ct]
-    draw_station(X_MACHINE, y, 1.3, 0.9, f"Make\n{ct}", "#fff3cd")
-    draw_station(X_QC,    y, 1.0, 0.9, "QC",          "#cce5ff")
-    draw_station(X_BIN,   y, 1.0, 0.9, "Bin",         "#fffacd")
-    ax.plot([X_MACHINE + 0.65, X_BIN - 0.5], [y, y],
+    draw_station(X_MACHINE, y, 1.8, 1.2, f"Make\n{ct}", "#fff3cd")
+    draw_station(X_QC,    y, 1.4, 1.2, "QC",          "#cce5ff")
+    draw_station(X_BIN,   y, 1.4, 1.2, "Bin",         "#fffacd")
+    ax.plot([X_MACHINE + 0.9, X_BIN - 0.7], [y, y],
             color="#bbb", linewidth=1, zorder=1)
-    ax.plot([X_BIN + 0.5, X_ASSEMBLY - 0.9], [y, KEYBOARD_Y],
+    ax.plot([X_BIN + 0.6, X_ASSEMBLY - 1.1], [y, KEYBOARD_Y],
             color="#bbb", linewidth=1, zorder=1)
 
 # Downstream
-draw_station(X_ASSEMBLY,   KEYBOARD_Y, 1.8, 5.0, "Assembly", "#ffe4e1")
-draw_station(X_FINAL_QC,   KEYBOARD_Y, 1.2, 0.9, "Final\nQC", "#cce5ff")
-draw_station(X_PACKAGING,  KEYBOARD_Y, 1.2, 0.9, "Pack",     "#d4edda")
-draw_station(X_SHIPPED,    KEYBOARD_Y, 1.5, 6.0, "Shipped",  "#e8f5e9")
+draw_station(X_ASSEMBLY,   KEYBOARD_Y, 2.2, 5.5, "Assembly", "#ffe4e1")
+draw_station(X_FINAL_QC,   KEYBOARD_Y, 1.4, 1.1, "Final\nQC", "#cce5ff")
+draw_station(X_PACKAGING,  KEYBOARD_Y, 1.4, 1.1, "Pack",     "#d4edda")
+draw_station(X_SHIPPED,    KEYBOARD_Y, 1.8, 6.0, "Shipped",  "#e8f5e9")
 
 ax.plot([X_ASSEMBLY + 0.9, X_FINAL_QC - 0.6], [KEYBOARD_Y, KEYBOARD_Y],
         color="#bbb", linewidth=1, zorder=1)
@@ -73,7 +73,7 @@ ax.plot([X_PACKAGING + 0.6, X_SHIPPED - 0.75], [KEYBOARD_Y, KEYBOARD_Y],
         color="#bbb", linewidth=1, zorder=1)
 
 # Live text overlays
-counter_text = ax.text(7.75, -0.55, "", ha="center", fontsize=11, weight="bold")
+counter_text = ax.text(9.5, -0.55, "", ha="center", fontsize=11, weight="bold")
 bin_labels   = {ct: ax.text(X_BIN, LANE_Y[ct] - 0.6, "",
                             ha="center", fontsize=8, weight="bold")
                 for ct in PART_TYPES}
@@ -236,7 +236,7 @@ def update(frame):
     counter_text.set_text(
         f"Made: Keys {m['Keys']}   Switches {m['Switches']}   "
         f"Cases {m['Case']}   PCBs {m['PCB']}   Cables {m['Cable']}     "
-        f"Rejected: {counters['rejected']}        Shipped: {counters['shipped']}"
+        f"Rejected: {counters['rejected']}      Shipped: {counters['shipped']}"
     )
     return [counter_text] + list(bin_labels.values()) + frame_artists + shipped_dots
 
