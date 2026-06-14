@@ -53,9 +53,9 @@ class Station(ABC): #Define station
     def log(self, log_text: str) -> None: 
         print(f"[{self.name:<18}] {log_text}")
 
-class PartMachine(Station): #Define machine
+class PartMachine(Station):
 
-    def __init__(self, part_name: str, defect_rate: float = 0.1):
+    def __init__(self, part_name: str, defect_rate: float = 0.06):
         super().__init__(name=f"Make {part_name}", defect_rate=defect_rate)
         self.part_name = part_name
         self._counter = 0
@@ -71,7 +71,7 @@ class PartMachine(Station): #Define machine
         self.log(f"Produced {part.name}#{part.serial} -> {part.quality.name}")
         return part
 
-class QualityControl(Station): #Define QC
+class QualityControl(Station): 
     
     def process(self, item: Part) -> Optional[Part]:
         self.processed += 1
@@ -84,7 +84,7 @@ class QualityControl(Station): #Define QC
 
 class AssemblyStation(Station):
     
-    def __init__(self, defect_rate: float = 0.1):
+    def __init__(self, defect_rate: float = 0.03):
         super().__init__(name="Assembly", defect_rate=defect_rate)
         self._counter = 0
 
@@ -98,12 +98,12 @@ class AssemblyStation(Station):
             pcb=parts["PCB"],
             case=parts["Case"],
             cable=parts["Cable"],
-            quality=self.possible_defect(),  #QC fail 
+            quality=self.possible_defect(), 
         )
         self.log(f"assembled Keyboard#{keyboard.serial} -> {keyboard.quality.name}")
         return keyboard
     
-class FinalQC(Station): #Same as define QC but for Keyboard
+class FinalQC(Station): 
 
     def process(self, keyboard: Keyboard) -> Optional[Keyboard]:
         self.processed += 1
@@ -122,7 +122,7 @@ class Packaging(Station):
     def process(self, keyboard: Keyboard) -> Keyboard:
         self.processed += 1
         keyboard.packaged = True
-        self.log(f"packaged Pen#{keyboard.serial}")
+        self.log(f"packaged Keyboard#{keyboard.serial}")
         return keyboard
     
 class ProductionLine:
@@ -130,7 +130,6 @@ class ProductionLine:
     PART_NAMES = ("Keys", "PCB", "Switches", "Case", "Cable")
 
     def __init__(self):
-       
         self.makers = {n: PartMachine(n) for n in self.PART_NAMES}
         self.qcs = {n: QualityControl(name=f"QC {n}") for n in self.PART_NAMES}
         
@@ -142,7 +141,7 @@ class ProductionLine:
         self.packaging = Packaging()
         self.shipped: List[Keyboard] = []
 
-    def refill_bins(self) -> None:
+    def _refill_bins(self) -> None:
         for name in self.PART_NAMES:
             while not self.bins[name]:
                 raw = self.makers[name].process()
@@ -150,7 +149,7 @@ class ProductionLine:
                 if inspected is not None:
                     self.bins[name].append(inspected)
 
-    def assemble_one(self) -> Optional[Keyboard]:
+    def _assemble_one(self) -> Optional[Keyboard]:
         parts = {n: self.bins[n].popleft() for n in self.PART_NAMES}
         keyboard = self.assembly.process(parts)
         keyboard = self.final_qc.process(keyboard)
@@ -159,7 +158,7 @@ class ProductionLine:
         return self.packaging.process(keyboard)
     
     def report(self) -> None:
-        print("\n=== Production report ===")
+        print("\n=== Production report ===\n")
         all_stations: list[Station] = [
             *self.makers.values(),
             *self.qcs.values(),
@@ -174,14 +173,14 @@ class ProductionLine:
         print(f"\nShipped keyboards: {len(self.shipped)}")
 
     def run(self, target: int) -> None:
-        print(f"\n=== Starting production: target = {target} keyboards ===\n")
+        print(f"\nSTARTING PRODUCTION, TARGET = {target} KEYBOARDS\n")
         while len(self.shipped) < target:
-            self.refill_bins()
-            keyboard = self.assemble_one()
+            self._refill_bins()
+            keyboard = self._assemble_one()
             if keyboard is not None:
                 self.shipped.append(keyboard)
         self.report()
 
 if __name__ == "__main__":
-    random.seed(40) 
+    random.seed() 
     ProductionLine().run(target=5)
