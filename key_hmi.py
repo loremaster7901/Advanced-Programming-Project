@@ -50,15 +50,15 @@ _X_SHIP = 506
 # ---------------------------------------------------------------------------
 ALIGNMENT_ERROR_INITIAL  = 0.02
 ALIGNMENT_ERROR_CRITICAL = 0.20
-WEAR_RATE_MAX            = 0.006   # MACHINE HEALTH WEAR
+WEAR_RATE_MAX            = 0.0008   #MACHINE HEALTH DECREASE RATE
 BASE_DEFECT_PROB         = 0.01
-DEFECT_FACTOR            = 1.4      # RATE OF DEFECT RATE INCREASE IN RELATION TO MACHINE HEALTH
-MAINTENANCE_DELAY_S      = 10       # seconds after button press before reset
+DEFECT_FACTOR            = 1.5      #DEFECT PROB INCREASE FACTOR
+MAINTENANCE_DELAY_S      = 5       # seconds after button press before reset
 
 # ---------------------------------------------------------------------------
 # Event types & timing
 # ---------------------------------------------------------------------------
-STEP_DELAY     = 0.05
+STEP_DELAY     = 0.2
 EVT_ASSEMBLED  = "assembled"
 EVT_REJECTED   = "rejected"
 EVT_STAGE      = "stage"
@@ -153,7 +153,7 @@ class StagedProductionLine(ProductionLine):
                 if self._stop.is_set():
                     return
 
-               
+                # PCB maker OVERRIDE defect_rate FROM ALIGNMENT ERROR
                 if name == "PCB":
                     err = self._pnp.get_error()
                     self.makers["PCB"].defect_rate = min(
@@ -230,17 +230,15 @@ class HMI(tk.Tk):
         self._stop_event  = threading.Event()
         self._pnp_stop    = threading.Event()
         self._thread      = None
-        self._pnp         = None    
+        self._pnp         = None    # PnPController instance, lives across runs
         self._n_assembled = 0
         self._n_rejected  = 0
         self._active_stage: str | None = None
         self._stage_items: dict[str, tuple] = {}
-        self._pnp_fault   = False  
+        self._pnp_fault   = False   # True when line stopped due to alignment fault
+        self._resuming    = False   # True when restarting after maintenance
 
         self._build_ui()
-      
-        self._pnp = PnPController(self._q, self._pnp_stop)
-        self._pnp.start()
         self._poll()
 
     # ------------------------------------------------------------------
@@ -306,7 +304,7 @@ class HMI(tk.Tk):
         PX = 900
 
         tk.Label(self, text="PCB PICK & PLACE",
-                 font=("Arial", 11, "bold")).place(x=PX + 140, y=50, anchor="n")
+                 font=("Arial", 11, "bold")).place(x=PX + 140, y=30, anchor="n")
 
         # Alignment error tile
         self._pnp_error_var = tk.StringVar(value=f"{ALIGNMENT_ERROR_INITIAL:.4f} mm")
@@ -457,24 +455,35 @@ class HMI(tk.Tk):
 
         elif t == EVT_FAULT_PNP:
             self._pnp_fault = True
-            #STOP PRODUCTION DO NOT TOUCH
+            self._pnp_stop.set()   
             self._stop_production()
             self._status_var.set("⚠ ALIGNMENT FAULT — maintenance required")
-            #ALARTM
+           
             self._pnp_alarm_frame.config(bg="#cc0000")
             self._pnp_alarm_lbl.config(bg="#cc0000", fg="white")
             self._pnp_alarm_var.set(f"⚠  FAULT: {evt['error']:.4f} mm")
-            # Show maintenance button
+           
             self._btn_maint.place(x=900, y=368, width=280, height=36)
             self._btn_maint.config(state="normal")
 
         elif t == EVT_MAINT_DONE:
             self._pnp_fault = False
+            self._resuming  = True
             self._pnp_alarm_frame.config(bg="#cccccc")
             self._pnp_alarm_lbl.config(bg="#cccccc", fg="#444444")
             self._pnp_alarm_var.set("■  ALIGNMENT: OK")
             self._pnp_maint_var.set("")
-            #RESTART
+            #CONTINUOUS REFRESH
+            initial_health = 100.0 * (1 - ALIGNMENT_ERROR_INITIAL / ALIGNMENT_ERROR_CRITICAL)
+            initial_defect = BASE_DEFECT_PROB + ALIGNMENT_ERROR_INITIAL * DEFECT_FACTOR
+            self._pnp_error_var.set(f"{ALIGNMENT_ERROR_INITIAL:.4f} mm")
+            self._pnp_health_var.set(f"{initial_health:.1f} %")
+            self._pnp_defect_var.set(f"{initial_defect*100:.1f} %")
+            bar_w = int(initial_health / 100 * 260)
+            self._health_bar_cv.coords(self._health_bar, 0, 0, bar_w, 12)
+            self._health_bar_cv.itemconfig(self._health_bar, fill="#2a9e4f")
+            for w in (self._pnp_error_lbl, self._pnp_health_lbl, self._pnp_defect_lbl):
+                w.config(fg="#226622")
             self._btn_start.config(state="normal")
             self._status_var.set("■ IDLE — ready to restart")
 
@@ -492,10 +501,12 @@ class HMI(tk.Tk):
             self._pnp_maint_var.set(f"Maintenance: {remaining}s remaining...")
             self.after(1000, self._countdown, remaining - 1)
         else:
-            # Countdown done — reset alignment and hide button
             self._pnp_maint_var.set("")
             self._btn_maint.place_forget()
-            self._pnp.reset()   # posts EVT_MAINT_DONE into the queue
+            
+            self._pnp.alignment_error = ALIGNMENT_ERROR_INITIAL
+            self._pnp._in_fault       = False
+            self._q.put({"type": EVT_MAINT_DONE})
 
     # ------------------------------------------------------------------
     # Controls
@@ -504,13 +515,26 @@ class HMI(tk.Tk):
         if self._thread and self._thread.is_alive():
             return
         if self._pnp_fault:
-            return   # block start during fault
-        self._n_assembled = 0
-        self._n_rejected  = 0
-        self._assembled_var.set("0")
-        self._rejected_var.set("0")
-        self._tree.delete(*self._tree.get_children())
-        self._reset_pipeline()
+            return
+        #RESUME FUNCTION
+        if self._resuming:
+            self._resuming = False
+            #RESTART CONTROLLER
+            self._pnp_stop.clear()
+            self._pnp = PnPController(self._q, self._pnp_stop)
+            self._pnp.start()
+        else:
+            # Fresh start — reset everything
+            self._n_assembled = 0
+            self._n_rejected  = 0
+            self._assembled_var.set("0")
+            self._rejected_var.set("0")
+            self._tree.delete(*self._tree.get_children())
+            self._reset_pipeline()
+            self._pnp_stop.clear()
+            self._pnp = PnPController(self._q, self._pnp_stop)
+            self._pnp.start()
+
         self._stop_event.clear()
         random.seed()
         line = StagedProductionLine(self._q, self._stop_event, self._pnp)
@@ -521,10 +545,12 @@ class HMI(tk.Tk):
 
     def _stop_production(self) -> None:
         self._stop_event.set()
+        self._pnp_stop.set()
         self._btn_stop.config(state="disabled")
 
     def _stop(self) -> None:
         self._stop_event.set()
+        self._pnp_stop.set()
         self._btn_stop.config(state="disabled")
 
     # ------------------------------------------------------------------
